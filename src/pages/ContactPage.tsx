@@ -1,7 +1,12 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type ChangeEvent, type FormEvent } from 'react'
 import { SiteFooter } from '../components/SiteFooter'
 import { SiteHeader } from '../components/SiteHeader'
 import { contactMethods } from '../data/siteContent'
+import {
+  type ContactFormErrors,
+  type ContactFormValues,
+  validateContactForm,
+} from '../utils/contactFormValidation'
 import {
   cardFocusClassName,
   contentFrameClassName,
@@ -30,20 +35,159 @@ const heroTextStackClassName =
 const formIntroStackClassName =
   'mx-auto mb-8 grid w-full max-w-[36rem] justify-items-center gap-4 text-center sm:mb-10 sm:gap-5'
 
-export default function ContactPage() {
-  const [statusMessage, setStatusMessage] = useState('')
+const fieldClassName =
+  'peer w-full rounded-xl border bg-[rgba(255,255,255,0.96)] px-5 text-[var(--color-ink)] placeholder:text-transparent focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[rgba(242,206,125,0.36)]'
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+const inputFieldClassName =
+  `min-h-16 pt-7 pb-3 ${fieldClassName}`
+
+const textareaFieldClassName =
+  `min-h-[10rem] resize-y pt-8 pb-4 ${fieldClassName}`
+
+const fieldErrorClassName =
+  'border-[rgba(255,177,177,0.72)] focus-visible:ring-[rgba(255,177,177,0.38)]'
+
+const fieldWrapperClassName =
+  'relative'
+
+const floatingLabelBaseClassName =
+  'pointer-events-none absolute left-5 origin-left transform-gpu font-medium leading-none transition-transform duration-100 ease-out motion-reduce:transition-none'
+
+function getFloatingInputLabelClassName(hasValue: boolean) {
+  return `${floatingLabelBaseClassName} top-1/2 -translate-y-1/2 text-base normal-case tracking-normal text-[rgba(40,39,81,0.46)] ${
+    hasValue
+      ? 'translate-y-[-1.15rem] scale-[0.82] uppercase tracking-[0.08em] text-[rgba(40,39,81,0.58)]'
+      : ''
+  } peer-focus:translate-y-[-1.15rem] peer-focus:scale-[0.82] peer-focus:uppercase peer-focus:tracking-[0.08em] peer-focus:text-[rgba(40,39,81,0.58)]`
+}
+
+function getFloatingTextareaLabelClassName(hasValue: boolean) {
+  return `${floatingLabelBaseClassName} top-6 text-base normal-case tracking-normal text-[rgba(40,39,81,0.46)] ${
+    hasValue
+      ? '-translate-y-4 scale-[0.82] uppercase tracking-[0.08em] text-[rgba(40,39,81,0.58)]'
+      : ''
+  } peer-focus:-translate-y-4 peer-focus:scale-[0.82] peer-focus:uppercase peer-focus:tracking-[0.08em] peer-focus:text-[rgba(40,39,81,0.58)]`
+}
+
+const fieldMessageClassName =
+  'mt-2 text-sm font-medium text-[var(--color-accent-bright)]'
+
+const formErrorMessageClassName =
+  'text-center font-semibold text-[#ffd3d3]'
+
+const formSuccessMessageClassName =
+  'text-center font-semibold text-[var(--color-accent-bright)]'
+
+const initialFormValues: ContactFormValues = {
+  name: '',
+  email: '',
+  message: '',
+}
+
+function encodeNetlifyForm(formData: FormData) {
+  const payload = new URLSearchParams()
+
+  formData.forEach((value, key) => {
+    if (typeof value === 'string') {
+      payload.append(key, value)
+    }
+  })
+
+  return payload.toString()
+}
+
+export default function ContactPage() {
+  const [values, setValues] = useState<ContactFormValues>(initialFormValues)
+  const [errors, setErrors] = useState<ContactFormErrors>({})
+  const [statusMessage, setStatusMessage] = useState('')
+  const [submitErrorMessage, setSubmitErrorMessage] = useState('')
+  const [isSubmitting, setIsSubmitting] = useState(false)
+
+  function handleChange(event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) {
+    const { name, value } = event.currentTarget
+
+    setValues((currentValues) => ({
+      ...currentValues,
+      [name]: value,
+    }))
+
+    setErrors((currentErrors) => {
+      if (!currentErrors[name as keyof ContactFormErrors]) {
+        return currentErrors
+      }
+
+      const nextErrors = { ...currentErrors }
+
+      delete nextErrors[name as keyof ContactFormErrors]
+
+      return nextErrors
+    })
+
+    setSubmitErrorMessage('')
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
-    const formData = new FormData(event.currentTarget)
-    const name = formData.get('name')?.toString().trim()
-    const greeting = name
-      ? `Thanks, ${name}. I will get back to you soon.`
-      : 'Thanks. I will get back to you soon.'
+    const formElement = event.currentTarget
+    const formData = new FormData(formElement)
+    const honeypotValue = formData.get('bot-field')?.toString().trim()
 
-    setStatusMessage(greeting)
-    event.currentTarget.reset()
+    if (honeypotValue) {
+      return
+    }
+
+    const validationErrors = validateContactForm(values)
+
+    if (Object.keys(validationErrors).length > 0) {
+      setErrors(validationErrors)
+      setStatusMessage('')
+      setSubmitErrorMessage('Please correct the highlighted fields and try again.')
+
+      const firstInvalidField = Object.keys(validationErrors)[0]
+
+      if (firstInvalidField) {
+        const firstInvalidElement = formElement.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+          `[name="${firstInvalidField}"]`,
+        )
+
+        firstInvalidElement?.focus()
+      }
+
+      return
+    }
+
+    setErrors({})
+    setSubmitErrorMessage('')
+    setStatusMessage('')
+    setIsSubmitting(true)
+
+    try {
+      const response = await fetch('/', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: encodeNetlifyForm(formData),
+      })
+
+      if (!response.ok) {
+        throw new Error('Netlify form submission failed.')
+      }
+
+      const submittedName = values.name.trim()
+
+      setValues(initialFormValues)
+      setStatusMessage(
+        submittedName
+          ? `Thanks, ${submittedName}. Your message was sent successfully.`
+          : 'Your message was sent successfully.',
+      )
+    } catch {
+      setSubmitErrorMessage('Something went wrong while sending your message. Please try again.')
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   return (
@@ -114,43 +258,113 @@ export default function ContactPage() {
                 </p>
               </div>
 
-              <form className="mx-auto grid w-full max-w-[46rem] gap-5 sm:gap-6" onSubmit={handleSubmit}>
-                <div>
-                  <label className="sr-only" htmlFor="name">
-                    Name
+              <form
+                className="mx-auto grid w-full max-w-[46rem] gap-5 sm:gap-6"
+                name="contact"
+                method="POST"
+                data-netlify="true"
+                netlify-honeypot="bot-field"
+                noValidate
+                onSubmit={handleSubmit}
+              >
+                <input type="hidden" name="form-name" defaultValue="contact" />
+
+                <p className="hidden" aria-hidden="true">
+                  <label htmlFor="bot-field">
+                    Do not fill this field if you are human.
+                    <input id="bot-field" name="bot-field" type="text" tabIndex={-1} autoComplete="off" />
                   </label>
+                </p>
+
+                <div className={fieldWrapperClassName}>
                   <input
                     id="name"
                     name="name"
                     type="text"
                     autoComplete="name"
-                    placeholder="Name"
+                    placeholder=" "
                     required
-                    className="min-h-16 w-full rounded-xl border border-[rgba(242,206,125,0.16)] bg-[rgba(255,255,255,0.96)] px-5 text-[var(--color-ink)] placeholder:text-[rgba(40,39,81,0.46)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[rgba(242,206,125,0.36)]"
+                    value={values.name}
+                    onChange={handleChange}
+                    aria-invalid={errors.name ? 'true' : 'false'}
+                    aria-describedby={errors.name ? 'name-error' : undefined}
+                    className={`${inputFieldClassName} ${errors.name ? fieldErrorClassName : 'border-[rgba(242,206,125,0.16)]'}`}
                   />
+
+                  <label className={getFloatingInputLabelClassName(Boolean(values.name))} htmlFor="name">
+                    Name
+                  </label>
+
+                  {errors.name ? (
+                    <p id="name-error" className={fieldMessageClassName} role="alert">
+                      {errors.name}
+                    </p>
+                  ) : null}
                 </div>
 
-                <div>
-                  <label className="sr-only" htmlFor="email">
-                    Email address
-                  </label>
+                <div className={fieldWrapperClassName}>
                   <input
                     id="email"
                     name="email"
                     type="email"
                     autoComplete="email"
-                    placeholder="Email Address"
+                    placeholder=" "
                     required
-                    className="min-h-16 w-full rounded-xl border border-[rgba(242,206,125,0.16)] bg-[rgba(255,255,255,0.96)] px-5 text-[var(--color-ink)] placeholder:text-[rgba(40,39,81,0.46)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[rgba(242,206,125,0.36)]"
+                    value={values.email}
+                    onChange={handleChange}
+                    aria-invalid={errors.email ? 'true' : 'false'}
+                    aria-describedby={errors.email ? 'email-error' : undefined}
+                    className={`${inputFieldClassName} ${errors.email ? fieldErrorClassName : 'border-[rgba(242,206,125,0.16)]'}`}
                   />
+
+                  <label className={getFloatingInputLabelClassName(Boolean(values.email))} htmlFor="email">
+                    Email Address
+                  </label>
+
+                  {errors.email ? (
+                    <p id="email-error" className={fieldMessageClassName} role="alert">
+                      {errors.email}
+                    </p>
+                  ) : null}
                 </div>
 
-                <button type="submit" className={`${solidButtonClassName} mt-2 w-full`}>
-                  Send
+                <div className={fieldWrapperClassName}>
+                  <textarea
+                    id="message"
+                    name="message"
+                    placeholder=" "
+                    required
+                    rows={6}
+                    value={values.message}
+                    onChange={handleChange}
+                    aria-invalid={errors.message ? 'true' : 'false'}
+                    aria-describedby={errors.message ? 'message-error' : undefined}
+                    className={`${textareaFieldClassName} ${errors.message ? fieldErrorClassName : 'border-[rgba(242,206,125,0.16)]'}`}
+                  />
+
+                  <label className={getFloatingTextareaLabelClassName(Boolean(values.message))} htmlFor="message">
+                    Message
+                  </label>
+
+                  {errors.message ? (
+                    <p id="message-error" className={fieldMessageClassName} role="alert">
+                      {errors.message}
+                    </p>
+                  ) : null}
+                </div>
+
+                <button type="submit" className={`${solidButtonClassName} mt-2 w-full`} disabled={isSubmitting}>
+                  {isSubmitting ? 'Sending...' : 'Send'}
                 </button>
 
+                {submitErrorMessage ? (
+                  <p className={formErrorMessageClassName} role="alert">
+                    {submitErrorMessage}
+                  </p>
+                ) : null}
+
                 {statusMessage ? (
-                  <p className="text-center font-semibold text-[var(--color-accent-bright)]" role="status">
+                  <p className={formSuccessMessageClassName} role="status">
                     {statusMessage}
                   </p>
                 ) : null}
