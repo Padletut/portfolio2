@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import aboutProfile from '../assets/about-profile.png'
+import aboutProfile from '../assets/profile.png'
 import { SocialIcon, StrengthIcon } from '../components/Icons'
 import { ProjectCard } from '../components/ProjectCard'
 import { SiteFooter } from '../components/SiteFooter'
