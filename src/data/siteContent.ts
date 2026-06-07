@@ -46,13 +46,13 @@ export const socialLinks: SocialLink[] = [
   {
     label: 'LinkedIn',
     handle: '@robertnilsen',
-    href: 'https://www.linkedin.com/in/robertnilsen',
+    href: 'https://www.linkedin.com/in/robert-bnilsen',
     icon: 'linkedin',
   },
   {
     label: 'Facebook',
     handle: '@robertnilsen',
-    href: 'https://www.facebook.com/robertnilsen',
+    href: 'https://www.facebook.com/profile.php?id=100008334045317',
     icon: 'facebook',
   },
 ]
